@@ -55,7 +55,10 @@ export class Preview {
 
   /** Throws if the browser has no WebGL. */
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+    // Asking first avoids the errors Three.js logs when there is no WebGL.
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
+    if (!context) throw new Error('WebGL is not available');
+    this.renderer = new WebGLRenderer({ canvas, context, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.overlay = new DimensionOverlay(canvas.parentElement!);
     this.camera.up.set(0, 0, 1);

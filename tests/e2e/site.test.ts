@@ -135,9 +135,20 @@ test('switches the theme and remembers it', async ({ page }) => {
   expect(await background()).toBe(light);
 });
 
+test('still makes files without WebGL', async ({ page }) => {
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await page.goto(server.url);
+  await ready(page);
+  await expect(page.locator('#stage-text')).toContainText('cannot show 3D graphics');
+  expect((await download(page, 'Download gear STL')).stl.openEdges).toBe(0);
+});
+
 test('shows sizes in every 3D view', async ({ page }) => {
   await page.goto(`${server.url}#hole=dshaft_3.2_2.7`);
   await ready(page);
+  // Firefox has no WebGL on machines without a graphics card, such as GitHub's.
+  const webgl = await page.evaluate(() => document.createElement('canvas').getContext('webgl2') !== null);
+  test.skip(!webgl, 'no WebGL in this browser');
   const labels = page.locator('.dimensions text');
   const view = (name: string): Promise<void> => page.getByRole('radio', { name, exact: true }).check({ force: true });
   await expect(labels.first()).toHaveText('100');
