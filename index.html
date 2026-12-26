@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Make a 3D-printable gear and a matching snap-together chain. Everything is calculated in your browser.">
+<title>Gear &amp; Chain Generator</title>
+<script>
+// Runs before the page is drawn, so a saved theme doesn't flash.
+try {
+  const theme = localStorage.getItem('theme');
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+} catch { /* storage is blocked */ }
+</script>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./src/ui/style.css">
+</head>
+<body>
+<header>
+  <h1>Gear &amp; Chain Generator</h1>
+  <p>Two matching gears and a snap-together chain, ready to print. All sizes are in millimeters.</p>
+  <button type="button" id="theme" class="theme">
+    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+  </button>
+</header>
+<main>
+  <section class="preview" aria-label="3D preview">
+    <div class="stage" id="stage">
+      <canvas id="canvas" tabindex="0" role="img" aria-label="3D model. Use the arrow keys to turn it, plus and minus to zoom."></canvas>
+      <p id="stage-text" class="stage-text">Loading the 3D engine…</p>
+    </div>
+    <fieldset class="views" id="views">
+      <legend class="sr">View</legend>
+      <label><input type="radio" name="view" value="assembled" checked><span>Assembled</span></label>
+      <label><input type="radio" name="view" value="gear"><span>Gear</span></label>
+      <label><input type="radio" name="view" value="link"><span>One link</span></label>
+      <label><input type="radio" name="view" value="plate"><span>Plate</span></label>
+    </fieldset>
+  </section>
+
+  <div class="messages">
+    <div id="problems" role="alert"></div>
+    <div id="notes" role="status"></div>
+  </div>
+
+  <form id="form" novalidate autocomplete="off">
+    <fieldset>
+      <legend>Gear</legend>
+      <div class="field"><label for="od">Outside diameter</label><input id="od" type="number" inputmode="decimal" min="19" max="170" step="0.5" aria-describedby="problems"></div>
+      <div class="field"><label for="teeth">Teeth</label><input id="teeth" type="number" inputmode="numeric" min="9" max="80" step="1" aria-describedby="teeth-hint problems"></div>
+      <p class="hint" id="teeth-hint"></p>
+      <div class="field"><label for="thickness">Thickness</label><input id="thickness" type="number" inputmode="decimal" min="2" max="12" step="0.1" aria-describedby="problems"></div>
+      <div class="field"><label for="hole">Hole</label>
+        <select id="hole" aria-describedby="problems">
+          <option value="none">None</option>
+          <option value="round">Round</option>
+          <option value="dshaft">D-shaft</option>
+          <option value="square">Square</option>
+          <option value="hexagon">Hexagon</option>
+          <option value="roundedRect">Rounded rectangle</option>
+          <option value="cross">Cross</option>
+          <option value="keyway">Round with keyway</option>
+        </select></div>
+      <div id="hole-sizes" class="sub"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Chain</legend>
+      <div class="field"><label class="choice"><input type="radio" name="by" value="centers" id="by-centers"> Distance between gear centers</label><input id="centers" type="number" inputmode="decimal" min="21" max="2000" step="1" aria-label="Distance between gear centers, mm" aria-describedby="problems"></div>
+      <div class="field"><label class="choice"><input type="radio" name="by" value="links" id="by-links"> Number of links</label><input id="links" type="number" inputmode="numeric" min="3" max="800" step="1" aria-label="Number of links" aria-describedby="problems"></div>
+      <div class="field"><label for="spares">Spare links</label><input id="spares" type="number" inputmode="numeric" min="0" max="10" step="1" aria-describedby="problems"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Printer</legend>
+      <div class="field"><label for="nozzle">Nozzle</label>
+        <select id="nozzle"><option value="0.2">0.2 mm</option><option value="0.4">0.4 mm</option></select></div>
+      <div class="field"><label for="bed">Bed size</label>
+        <select id="bed" aria-describedby="problems">
+          <option value="180x180">180 x 180</option>
+          <option value="220x220">220 x 220</option>
+          <option value="235x235">235 x 235</option>
+          <option value="250x210">250 x 210</option>
+          <option value="256x256">256 x 256</option>
+          <option value="300x300">300 x 300</option>
+          <option value="350x350">350 x 350</option>
+          <option value="custom">Custom</option>
+        </select></div>
+      <div id="bed-custom" class="sub">
+        <div class="field"><label for="bed-x">Width</label><input id="bed-x" type="number" inputmode="decimal" min="60" max="1000" step="1" aria-describedby="problems"></div>
+        <div class="field"><label for="bed-y">Depth</label><input id="bed-y" type="number" inputmode="decimal" min="60" max="1000" step="1" aria-describedby="problems"></div>
+      </div>
+      <details id="advanced">
+        <summary>Advanced</summary>
+        <div class="field"><label for="trim">Length trim per link</label><input id="trim" type="number" inputmode="decimal" min="0" max="0.2" step="0.01" aria-describedby="trim-hint problems"></div>
+        <p class="hint" id="trim-hint">Makes up for links that print slightly short. Raise it if the finished chain is too tight.</p>
+        <div class="field"><label for="link-size">Link size</label><select id="link-size" aria-describedby="size-hint problems"><option value="auto">Automatic</option></select></div>
+        <p class="hint" id="size-hint">Larger links span more teeth. Only sizes that clear the gear are listed.</p>
+      </details>
+    </fieldset>
+    <button type="button" id="reset" class="plain">Reset to defaults</button>
+  </form>
+
+  <section class="results" aria-label="Results">
+    <dl id="numbers">
+      <div><dt>Links</dt><dd id="r-links">-</dd></div>
+      <div><dt>Pitch</dt><dd id="r-pitch">-</dd></div>
+      <div><dt>Centers</dt><dd id="r-centers">-</dd></div>
+    </dl>
+    <div class="downloads">
+      <div><button type="button" id="dl-gear" disabled>Download gear STL</button></div>
+      <div><button type="button" id="dl-chain" disabled>Download chain STL</button></div>
+      <div><button type="button" id="dl-link" class="second" disabled>Download one link</button></div>
+    </div>
+    <p id="dl-status" class="hint" role="status"></p>
+
+    <details>
+      <summary>How to print</summary>
+      <ul>
+        <li>PLA, <span id="h-layer">0.1</span> mm layers, 4 walls, 100% infill, no supports. Keep the parts the way they are placed in the file.</li>
+        <li>Print two gears and all the chain pieces.</li>
+        <li>Each link touches the bed with only about <strong id="h-area">–</strong> mm², so it can come loose. Wash the plate, add a 3 mm outer brim and use a slightly thicker first layer.</li>
+        <li>The links are 2 mm apart, so their brims join into one sheet. Trim it off cleanly: leftover brim makes the joints stiff.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>How to assemble</summary>
+      <ol>
+        <li>Hold the next link folded 90 degrees toward the inside of the loop, the side the hooks open to.</li>
+        <li>Drop its pin into the two hooks, then straighten it. Don't force it in while straight.</li>
+        <li>Join all links and close the loop with the gears off their shafts.</li>
+        <li>Put both gears inside the loop, spread them apart, and slide both onto their shafts together. The chain can't go on sideways over a mounted gear.</li>
+      </ol>
+    </details>
+  </section>
+</main>
+<noscript><p>This tool needs JavaScript.</p></noscript>
+<script type="module" src="./src/ui/main.ts"></script>
+</body>
+</html>
